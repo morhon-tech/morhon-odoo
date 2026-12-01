@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# MORHON Odoo19 fresh installer v8.4; no automatic upgrade of existing databases.
+# MORHON Odoo19 fresh installer v8.5; no automatic upgrade of existing databases.
 set -euo pipefail
 exec python3 - "$@" <<'MORHON_ODOO19_PY'
 """MORHON Odoo19 v8: fresh installation only, with an optional isolated demo.
@@ -21,7 +21,7 @@ import time
 if sys.flags.optimize:
     raise SystemExit('This installer requires Python assertions; disable PYTHONOPTIMIZE')
 
-VERSION = '8.4'
+VERSION = '8.5'
 IMAGE = 'registry.cn-hangzhou.aliyuncs.com/morhon_hub/morhon_odoo:19-20261126-mail78-dac2bdf716eb@sha256:b7b1135980d6629e4f5bb9578c318df55ec682b8884c1688aa37f6bd6816fce7'
 POSTGRES = 'docker.io/library/postgres@sha256:8a7b3318a33b4c4b366d3ada884d5339d719114e837f0d43776835ff01dec927'
 EDGE = 'nginx:1.28.0-alpine@sha256:30f1c0d78e0ad60901648be663a710bdadf19e4c10ac6782c235200619158284'
@@ -50,12 +50,12 @@ def compose(root, *args, **kwargs):
                 '-f', str(root / 'compose.json'), *args], **kwargs)
 
 
-def load(root):
+def load(root, *, compatible_backup=False):
     assert root.is_dir() and not root.is_symlink(), 'Not a managed installation directory'
     p = root / 'installation.json'
     assert p.is_file() and not p.is_symlink(), 'Refusing an unmanaged installation'
     meta = json.loads(p.read_text())
-    assert meta['installer_version'] == VERSION and meta['root'] == str(root)
+    assert meta['installer_version'] in ({'8.4', VERSION} if compatible_backup else {VERSION}) and meta['root'] == str(root)
     assert meta['image'] == IMAGE and meta['postgres'] == POSTGRES
     assert meta.get('image_store', 'classic') in ('classic', 'containerd')
     assert meta.get('image_store', 'classic') == 'classic' or meta.get('offline_images') is True
@@ -324,35 +324,193 @@ print('MORHON_INSTALLED_MODULES='+json.dumps(expected,sort_keys=True))
     print(json.dumps(proof))
 
 
+def _backup_compose(root, meta, *args, **kwargs):
+    """Only backup pins its project and ignores an unmanaged dotenv selector."""
+    return run(['docker', 'compose', '--project-name', meta['project'],
+                '--project-directory', str(root), '--env-file', '/dev/null',
+                '-f', str(root / 'compose.json'), *args], **kwargs)
+
+
+def _backup_scope(root, meta, runtime_present):
+    assert re.fullmatch(r'[a-z][a-z0-9_-]{2,39}', meta['project'])
+    resolved = json.loads(_backup_compose(root, meta, 'config', '--format', 'json',
+                                         capture_output=True, text=True).stdout)
+    assert resolved['name'] == meta['project'], 'Backup project mismatch'
+    original = json.loads((root / 'compose.json').read_text())
+    assert original['name'] == meta['project']
+    identities = {}
+    for role in ('db', 'web'):
+        configured = resolved['services'][role]
+        assert configured['image'] == original['services'][role]['image']
+        image = json.loads(run(['docker', 'image', 'inspect', configured['image']],
+                               capture_output=True, text=True).stdout)
+        assert len(image) == 1 and image[0]['Os'] == 'linux' and image[0]['Architecture'] == 'amd64'
+        ids = _backup_compose(root, meta, 'ps', '--all', '--quiet', role,
+                              capture_output=True, text=True).stdout.split()
+        assert len(ids) == 1 if role == 'db' else len(ids) <= 1
+        if not ids:
+            continue  # A removed web container must not prevent rescuing its data.
+        rows = json.loads(run(['docker', 'inspect', *ids], capture_output=True, text=True).stdout)
+        assert len(rows) == 1
+        item = rows[0]
+        labels = item['Config'].get('Labels') or {}
+        assert labels.get('com.docker.compose.project') == meta['project'], 'Foreign backup project'
+        assert labels.get('com.docker.compose.service') == role, 'Foreign backup service'
+        working_dir = labels.get('com.docker.compose.project.working_dir')
+        assert working_dir and Path(working_dir).resolve() == root.resolve(), 'Foreign installation directory'
+        config_files = {Path(p).resolve() for p in labels.get('com.docker.compose.project.config_files', '').split(',') if p}
+        allowed = {(root / 'compose.json').resolve()}
+        assert config_files == allowed or (runtime_present and config_files == allowed | {(root / 'compose.mail-runtime.json').resolve()}), 'Unverified live Compose override'
+        assert item['Image'] == image[0]['Id'], 'Live backup image mismatch'
+        actual = {m['Destination']: m for m in item['Mounts'] if m['Type'] in ('bind', 'volume')}
+        expected = {v['target']: v for v in configured.get('volumes', [])}
+        assert len(actual) == len([m for m in item['Mounts'] if m['Type'] in ('bind', 'volume')])
+        assert set(actual) == set(expected), 'Unexpected live backup mounts'
+        for target, mount in expected.items():
+            current = actual[target]
+            assert current['Type'] == mount['type']
+            assert current['RW'] == (not mount.get('read_only', False)), 'Backup mount mode mismatch'
+            if mount['type'] == 'bind':
+                assert Path(current['Source']).resolve() == Path(mount['source']).resolve(), 'Foreign backup data/config mount'
+            else:
+                assert mount['type'] == 'volume'
+                assert current['Name'] == resolved['volumes'][mount['source']]['name'], 'Foreign backup data volume'
+        if role == 'db':
+            assert item['State']['Running'], 'Backup database is not running'
+        identities[role] = item
+    return identities
+
+
+def validate_filestore_archive(path):
+    """Read every member and require the tar terminator, not just a file hash."""
+    import tarfile
+    names, contents, end = set(), {}, 0
+    with tarfile.open(path, 'r:') as archive:
+        for member in archive:
+            name = Path(member.name)
+            assert not name.is_absolute() and '..' not in name.parts
+            assert name.parts and name.parts[0] == 'filestore'
+            assert member.name not in names and (member.isdir() or member.isfile())
+            names.add(member.name)
+            end = max(end, member.offset_data + ((member.size + 511) // 512) * 512)
+            if member.isfile():
+                digest, size = hashlib.sha256(), 0
+                with archive.extractfile(member) as stream:
+                    for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+                        digest.update(chunk)
+                        size += len(chunk)
+                assert size == member.size, 'Truncated attachment member'
+                contents[member.name] = [size, digest.hexdigest()]
+    assert names and 'filestore' in names, 'Missing filestore root'
+    with path.open('rb') as stream:
+        stream.seek(end)
+        trailer = stream.read(1024)
+        assert trailer == b'\0' * 1024, 'Missing complete tar end marker'
+        assert path.stat().st_size % 512 == 0
+        for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+            assert not chunk.strip(b'\0'), 'Unexpected bytes after tar end marker'
+    return {'files': len(contents), 'bytes': sum(x[0] for x in contents.values()),
+            'contents_sha256': hashlib.sha256(json.dumps(contents, sort_keys=True).encode()).hexdigest()}
+
+
 def backup(args):
+    import fcntl
+    import stat
     root = args.root
-    meta = load(root)
+    meta = load(root, compatible_backup=True)
     assert (root / 'installed.json').exists()
-    destination = root / 'backups' / time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())
-    destination.mkdir(parents=True, mode=0o700)
-    running = compose(root, 'ps', '--status', 'running', '--services', capture_output=True, text=True).stdout.split()
-    web_was_running = 'web' in running
-    # Only this installation is paused. No existing host PostgreSQL/site is touched.
-    if web_was_running:
-        compose(root, 'stop', '-t', '30', 'web')
+    # The exception for8.4 is deliberately limited to this data-preserving action.
+    descriptor = os.open(root / '.backup.lock', os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
     try:
-        with (destination / 'database.dump').open('xb') as stream:
-            compose(root, 'exec', '-T', 'db', 'pg_dump', '-U', 'postgres', '-Fc', meta['database'], stdout=stream)
-        with (destination / 'filestore.tar').open('xb') as stream:
-            compose(root, 'run', '--rm', '--no-deps', '-T', '--entrypoint', 'tar', 'web',
-                    '-C', '/var/lib/odoo', '-cf', '-', 'filestore', stdout=stream)
-        import shutil
-        for name in ('installation.json', 'installed.json', *meta['files']):
+        assert stat.S_ISREG(os.fstat(descriptor).st_mode) and os.fstat(descriptor).st_nlink == 1
+        os.fchmod(descriptor, 0o600)
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        _backup_locked(root, meta)
+    finally:
+        os.close(descriptor)
+
+
+def _backup_locked(root, meta):
+    import shutil
+    import uuid
+    meta_bytes = (root / 'installation.json').read_bytes()
+    runtime = root / 'compose.mail-runtime.json'
+    runtime_bytes = None
+    if runtime.exists() or runtime.is_symlink():
+        assert runtime.is_file() and not runtime.is_symlink(), 'Unsafe runtime overlay'
+        runtime_bytes = runtime.read_bytes()
+        assert json.loads(runtime_bytes) == {'services': {'web': {'command': [
+            'odoo', '-c', '/etc/odoo/odoo.conf', '--max-cron-threads=1']}}}, 'Unverified runtime overlay'
+    identities = _backup_scope(root, meta, runtime_bytes is not None)
+    database_id = identities['db']['Id']
+    web = identities.get('web')
+    web_was_running = bool(web and web['State']['Running'])
+    parent = root / 'backups'
+    assert not parent.is_symlink()
+    parent.mkdir(mode=0o700, exist_ok=True)
+    assert parent.stat().st_mode & 0o077 == 0, 'Backup parent must be private'
+    destination = parent / (time.strftime('%Y%m%dT%H%M%SZ', time.gmtime()) + '-' + uuid.uuid4().hex[:12])
+    destination.mkdir(mode=0o700)
+    # Only this installation is paused. No existing host PostgreSQL/site is touched.
+    try:
+        if web_was_running:
+            run(['docker', 'stop', '--time', '30', web['Id']], stdout=subprocess.DEVNULL)
+        dump = destination / 'database.dump.partial'
+        with dump.open('xb') as stream:
+            os.fchmod(stream.fileno(), 0o600)
+            run(['docker', 'exec', database_id, 'pg_dump', '-U', 'postgres', '-Fc', meta['database']], stdout=stream)
+            stream.flush()
+            os.fsync(stream.fileno())
+        # Full decode to /dev/null: no SQL is executed and no restore target is used.
+        with dump.open('rb') as stream:
+            run(['docker', 'exec', '-i', database_id, 'pg_restore', '--no-owner', '--no-privileges',
+                 '--file=/dev/null'], stdin=stream, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        archive = destination / 'filestore.tar.partial'
+        with archive.open('xb') as stream:
+            # Only this file is mounted; its parent remains0700 on the host.
+            # This avoids host UID assumptions without exposing the private directory.
+            os.fchmod(stream.fileno(), 0o666)
+            try:
+                _backup_compose(root, meta, 'run', '--rm', '--no-deps', '-T',
+                        '--volume', str(archive) + ':/tmp/morhon-filestore-backup.tar:rw',
+                        '--entrypoint', 'tar', 'web', '-C', '/var/lib/odoo',
+                        '-cf', '/tmp/morhon-filestore-backup.tar', 'filestore')
+                os.fsync(stream.fileno())
+            finally:
+                os.fchmod(stream.fileno(), 0o600)
+        inventory = validate_filestore_archive(archive)
+        assert (root / 'installation.json').read_bytes() == meta_bytes, 'Installation metadata changed during backup'
+        for name, digest in meta['files'].items():
+            assert hashlib.sha256((root / name).read_bytes()).hexdigest() == digest, 'Managed file changed during backup'
+        if runtime_bytes is not None:
+            assert runtime.read_bytes() == runtime_bytes, 'Runtime overlay changed during backup'
+        for name in ('installation.json', 'installed.json', *meta['files'], *(['compose.mail-runtime.json'] if runtime_bytes is not None else [])):
             target = destination / name
             target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             shutil.copy2(root / name, target)
+            target.chmod(0o600)
+        dump.rename(destination / 'database.dump')
+        archive.rename(destination / 'filestore.tar')
+        verification = {'status': 'ARCHIVES_VERIFIED', 'backup_tool_version': VERSION,
+                        'installation_version': meta['installer_version'],
+                        'scope': {'project': meta['project'], 'source_containers': {
+                            role: item['Id'] for role, item in identities.items()}, 'mounts_verified': True},
+                        'database_full_decode': True, 'filestore': inventory,
+                        'runtime_overlay_included': runtime_bytes is not None}
+        (destination / 'verification.json').write_text(json.dumps(verification, indent=2))
+        (destination / 'verification.json').chmod(0o600)
         manifest = {str(p.relative_to(destination)): hashlib.sha256(p.read_bytes()).hexdigest()
                     for p in destination.rglob('*') if p.is_file()}
         (destination / 'sha256.json').write_text(json.dumps(manifest, indent=2))
+        (destination / 'sha256.json').chmod(0o600)
+    except BaseException as error:
+        (destination / 'FAILED.json').write_text(json.dumps({'status': 'BACKUP_FAILED', 'error': type(error).__name__}))
+        (destination / 'FAILED.json').chmod(0o600)
+        raise
     finally:
         if web_was_running:
-            compose(root, 'start', 'web')
-    print(json.dumps({'status': 'BACKUP_CREATED', 'directory': str(destination),
+            run(['docker', 'start', web['Id']], stdout=subprocess.DEVNULL)
+    print(json.dumps({'status': 'BACKUP_VERIFIED', 'directory': str(destination),
                      'restore_tested': False}))
 
 
