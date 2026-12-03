@@ -1,0 +1,88 @@
+"""New image/version bindings; no Docker daemon, database or network."""
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+import ast
+from types import SimpleNamespace
+from unittest.mock import patch
+
+HERE=Path(__file__).resolve().parent
+SCRIPT=HERE/'morhon-odoo19.sh'
+OLD_IMAGE='registry.cn-hangzhou.aliyuncs.com/morhon_hub/morhon_odoo:19-20261126-mail78-dac2bdf716eb@sha256:b7b1135980d6629e4f5bb9578c318df55ec682b8884c1688aa37f6bd6816fce7'
+NEW_IMAGE='registry.cn-hangzhou.aliyuncs.com/morhon_hub/morhon_odoo:19-20261203-ai144-crm13-610f8b3395b1@sha256:7bfe4756e662f6b6753b24e0f359ea3418a895820b3b413611e17eb1b4442dae'
+
+
+class VersionSync(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory(prefix='morhon86-pins-')
+        self.addCleanup(self.temp.cleanup)
+        self.root=Path(self.temp.name)/'instance'
+
+    def prepare(self):
+        x=subprocess.run(['bash',str(SCRIPT),'prepare','--root',str(self.root)],capture_output=True,text=True)
+        self.assertEqual(x.returncode,0,x.stderr)
+        return json.loads((self.root/'installation.json').read_text())
+
+    def test_new_regular_pin_matches_compose_metadata(self):
+        meta=self.prepare()
+        cfg=json.loads((self.root/'compose.json').read_text())
+        self.assertEqual(meta['installer_version'],'8.6')
+        self.assertEqual(meta['image'],NEW_IMAGE)
+        self.assertEqual(cfg['services']['web']['image'],NEW_IMAGE)
+        self.assertFalse(meta['demo'])
+
+    def reject_old(self,version):
+        meta=self.prepare()
+        # Both actual old public versions used this same fixed image. No
+        # deliberate rewrite to the new image may create a false positive.
+        meta.update(installer_version=version,image=OLD_IMAGE)
+        (self.root/'installation.json').write_text(json.dumps(meta))
+        before={str(p.relative_to(self.root)):hashlib.sha256(p.read_bytes()).hexdigest()
+                for p in self.root.rglob('*') if p.is_file()}
+        x=subprocess.run(['bash',str(SCRIPT),'backup','--root',str(self.root)],capture_output=True,text=True)
+        self.assertNotEqual(x.returncode,0)
+        self.assertFalse((self.root/'backups').exists())
+        self.assertEqual(before,{str(p.relative_to(self.root)):hashlib.sha256(p.read_bytes()).hexdigest()
+                                for p in self.root.rglob('*') if p.is_file()})
+
+    def test_original85_image_is_refused_without_adoption(self):self.reject_old('8.5')
+    def test_original84_image_is_refused_without_adoption(self):self.reject_old('8.4')
+
+    def test_generated_runtime_verifier_accepts_current_modules_and_rejects_old(self):
+        source=(HERE/'installer.py').read_text()
+        generated=SCRIPT.read_text().split("<<'MORHON_ODOO19_PY'\n",1)[1].rsplit('\nMORHON_ODOO19_PY',1)[0]
+        def verifier(raw):
+            install=next(n for n in ast.parse(raw).body if isinstance(n,ast.FunctionDef) and n.name=='install')
+            return next(ast.literal_eval(n.value) for n in ast.walk(install) if isinstance(n,ast.Assign)
+                        and any(isinstance(t,ast.Name) and t.id=='verify' for t in n.targets))
+        self.assertEqual(verifier(source),verifier(generated))
+        module_names=ast.literal_eval(next(n.value for n in ast.parse(source).body
+            if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='MODULES' for t in n.targets))).split(',')
+        versions={name:'19.0.fixture' for name in module_names}
+        versions['mh_ai_crm']='19.0.1.10.13'
+        image=Path(self.temp.name)/'image'
+        for name,version in versions.items():
+            p=image/name/'__manifest__.py';p.parent.mkdir(parents=True)
+            p.write_text(repr({'version':version}))
+        class Module:
+            state='installed'
+            def __init__(self,version):self.latest_version=version
+            def __len__(self):return 1
+        class Models:
+            def search(self,domain):return Module(actual[domain[0][2]])
+        class Environment:
+            def __getitem__(self,name):
+                assert name=='ir.module.module'
+                return Models()
+        actual=dict(versions)
+        with patch('pathlib.Path',side_effect=lambda name:image if name=='/mnt/custom' else None):
+            exec(compile(verifier(generated),'actual-generated-install-verifier','exec'),{'env':Environment()})
+            actual['mh_ai_crm']='19.0.1.10.12'
+            with self.assertRaises(AssertionError):
+                exec(compile(verifier(generated),'actual-generated-install-verifier','exec'),{'env':Environment()})
+
+
+if __name__=='__main__':unittest.main(verbosity=2)
