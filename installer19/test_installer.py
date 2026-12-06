@@ -65,8 +65,8 @@ class InstallerGuards(unittest.TestCase):
         meta = json.loads((self.root / 'installation.json').read_text())
         spec = json.loads((self.root / 'compose.json').read_text())
         self.assertTrue(meta['offline_images'])
-        self.assertIn('@sha256:7bfe4756', meta['image'])
-        self.assertEqual(spec['services']['web']['image'], 'sha256:b2a35be842c3aa514119fb53f198bf383247ac3e03948a71c5c3a9068335d8ec')
+        self.assertEqual(meta['image'], 'registry.cn-hangzhou.aliyuncs.com/morhon_hub/morhon_odoo:19-20261206-mail80-72ac5da063fb@sha256:67e0903c738df0a27c9432caf2c9acb355f1b38194774188745055d6df709a08')
+        self.assertEqual(spec['services']['web']['image'], 'sha256:da98f2507aaa165dbf44b534a8c0e4ccf466941c5281c6c8feebdb6bd6c75839')
         self.assertEqual(spec['services']['db']['image'], 'sha256:86901ad21dd6f9aa6ee370188595a8bc5b7c36e1b8bdadcd33ecc21c1630135e')
         self.assertEqual(spec['services']['edge']['image'], 'sha256:c318e336065b17ff460aeac6d14bce5d0b13e35f25d5cb1843b635359fc00c9a')
         self.assertTrue(spec['networks']['default']['internal'])
@@ -123,7 +123,7 @@ else:
         self.assertEqual(meta['image_store'], 'containerd')
         spec = json.loads((self.root / 'compose.json').read_text())
         expected = {
-            'web': 'sha256:7bfe4756e662f6b6753b24e0f359ea3418a895820b3b413611e17eb1b4442dae',
+            'web': 'sha256:67e0903c738df0a27c9432caf2c9acb355f1b38194774188745055d6df709a08',
             'db': 'sha256:ae81e497630eb7dd45f34f2088c0618d5b330b0d5b648f2b88ad8453ac55bc06',
             'edge': 'sha256:dc8e6d3967a06c0c9bb10d16cfc5770686de05da4c34d4224ef2aec61142e8f1',
         }
@@ -137,7 +137,7 @@ else:
     def test_containerd_refuses_classic_or_wrong_identity_set(self):
         self.cli('prepare', '--demo', '--offline-images', '--image-store', 'containerd')
         result = self.cli('install', okay=False, extra_env=self.offline_docker(ids=[
-            'sha256:b2a35be842c3aa514119fb53f198bf383247ac3e03948a71c5c3a9068335d8ec',
+            'sha256:da98f2507aaa165dbf44b534a8c0e4ccf466941c5281c6c8feebdb6bd6c75839',
             'sha256:86901ad21dd6f9aa6ee370188595a8bc5b7c36e1b8bdadcd33ecc21c1630135e',
             'sha256:c318e336065b17ff460aeac6d14bce5d0b13e35f25d5cb1843b635359fc00c9a']))
         self.assertIn('Offline image identity mismatch', result.stderr)

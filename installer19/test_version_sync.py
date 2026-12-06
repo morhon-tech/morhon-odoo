@@ -12,12 +12,12 @@ from unittest.mock import patch
 HERE=Path(__file__).resolve().parent
 SCRIPT=HERE/'morhon-odoo19.sh'
 OLD_IMAGE='registry.cn-hangzhou.aliyuncs.com/morhon_hub/morhon_odoo:19-20261126-mail78-dac2bdf716eb@sha256:b7b1135980d6629e4f5bb9578c318df55ec682b8884c1688aa37f6bd6816fce7'
-NEW_IMAGE='registry.cn-hangzhou.aliyuncs.com/morhon_hub/morhon_odoo:19-20261203-ai144-crm13-610f8b3395b1@sha256:7bfe4756e662f6b6753b24e0f359ea3418a895820b3b413611e17eb1b4442dae'
+NEW_IMAGE='registry.cn-hangzhou.aliyuncs.com/morhon_hub/morhon_odoo:19-20261206-mail80-72ac5da063fb@sha256:67e0903c738df0a27c9432caf2c9acb355f1b38194774188745055d6df709a08'
 
 
 class VersionSync(unittest.TestCase):
     def setUp(self):
-        self.temp=tempfile.TemporaryDirectory(prefix='morhon86-pins-')
+        self.temp=tempfile.TemporaryDirectory(prefix='morhon87-pins-')
         self.addCleanup(self.temp.cleanup)
         self.root=Path(self.temp.name)/'instance'
 
@@ -29,16 +29,16 @@ class VersionSync(unittest.TestCase):
     def test_new_regular_pin_matches_compose_metadata(self):
         meta=self.prepare()
         cfg=json.loads((self.root/'compose.json').read_text())
-        self.assertEqual(meta['installer_version'],'8.6')
+        self.assertEqual(meta['installer_version'],'8.7')
         self.assertEqual(meta['image'],NEW_IMAGE)
         self.assertEqual(cfg['services']['web']['image'],NEW_IMAGE)
         self.assertFalse(meta['demo'])
 
-    def reject_old(self,version):
+    def reject_old(self,version,image=OLD_IMAGE):
         meta=self.prepare()
         # Both actual old public versions used this same fixed image. No
         # deliberate rewrite to the new image may create a false positive.
-        meta.update(installer_version=version,image=OLD_IMAGE)
+        meta.update(installer_version=version,image=image)
         (self.root/'installation.json').write_text(json.dumps(meta))
         before={str(p.relative_to(self.root)):hashlib.sha256(p.read_bytes()).hexdigest()
                 for p in self.root.rglob('*') if p.is_file()}
@@ -47,6 +47,8 @@ class VersionSync(unittest.TestCase):
         self.assertFalse((self.root/'backups').exists())
         self.assertEqual(before,{str(p.relative_to(self.root)):hashlib.sha256(p.read_bytes()).hexdigest()
                                 for p in self.root.rglob('*') if p.is_file()})
+
+    def test_original86_image_is_refused_without_adoption(self):self.reject_old('8.6','registry.cn-hangzhou.aliyuncs.com/morhon_hub/morhon_odoo:19-20261203-ai144-crm13-610f8b3395b1@sha256:7bfe4756e662f6b6753b24e0f359ea3418a895820b3b413611e17eb1b4442dae')
 
     def test_original85_image_is_refused_without_adoption(self):self.reject_old('8.5')
     def test_original84_image_is_refused_without_adoption(self):self.reject_old('8.4')
@@ -63,6 +65,7 @@ class VersionSync(unittest.TestCase):
             if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='MODULES' for t in n.targets))).split(',')
         versions={name:'19.0.fixture' for name in module_names}
         versions['mh_ai_crm']='19.0.1.10.13'
+        versions['mail_advance']='19.0.1.65.80'
         image=Path(self.temp.name)/'image'
         for name,version in versions.items():
             p=image/name/'__manifest__.py';p.parent.mkdir(parents=True)
@@ -80,6 +83,10 @@ class VersionSync(unittest.TestCase):
         actual=dict(versions)
         with patch('pathlib.Path',side_effect=lambda name:image if name=='/mnt/custom' else None):
             exec(compile(verifier(generated),'actual-generated-install-verifier','exec'),{'env':Environment()})
+            actual['mail_advance']='19.0.1.65.79'
+            with self.assertRaises(AssertionError):
+                exec(compile(verifier(generated),'actual-generated-install-verifier','exec'),{'env':Environment()})
+            actual['mail_advance']='19.0.1.65.80'
             actual['mh_ai_crm']='19.0.1.10.12'
             with self.assertRaises(AssertionError):
                 exec(compile(verifier(generated),'actual-generated-install-verifier','exec'),{'env':Environment()})
