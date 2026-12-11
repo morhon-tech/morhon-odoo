@@ -12,12 +12,12 @@ from unittest.mock import patch
 HERE=Path(__file__).resolve().parent
 SCRIPT=HERE/'morhon-odoo19.sh'
 OLD_IMAGE='registry.cn-hangzhou.aliyuncs.com/morhon_hub/morhon_odoo:19-20261126-mail78-dac2bdf716eb@sha256:b7b1135980d6629e4f5bb9578c318df55ec682b8884c1688aa37f6bd6816fce7'
-NEW_IMAGE='registry.cn-hangzhou.aliyuncs.com/morhon_hub/morhon_odoo:19-20261208-workflow21-ce84f84ab79a@sha256:6652b4ad4af0bc01e13aee902cc8772f4b6dc78ae7d8fe13cc73ebce51adec67'
+NEW_IMAGE='registry.cn-hangzhou.aliyuncs.com/morhon_hub/morhon_odoo:19-20261211-workflow24-e9a3d1eab21f@sha256:fe4bac8b73fae18d8750543a8d9e101b06a2d1af09ad31e28df6ae5a0dae7d02'
 
 
 class VersionSync(unittest.TestCase):
     def setUp(self):
-        self.temp=tempfile.TemporaryDirectory(prefix='morhon88-pins-')
+        self.temp=tempfile.TemporaryDirectory(prefix='morhon89-pins-')
         self.addCleanup(self.temp.cleanup)
         self.root=Path(self.temp.name)/'instance'
 
@@ -29,7 +29,7 @@ class VersionSync(unittest.TestCase):
     def test_new_regular_pin_matches_compose_metadata(self):
         meta=self.prepare()
         cfg=json.loads((self.root/'compose.json').read_text())
-        self.assertEqual(meta['installer_version'],'8.8')
+        self.assertEqual(meta['installer_version'],'8.9')
         self.assertEqual(meta['image'],NEW_IMAGE)
         self.assertEqual(cfg['services']['web']['image'],NEW_IMAGE)
         self.assertFalse(meta['demo'])
@@ -44,9 +44,17 @@ class VersionSync(unittest.TestCase):
                 for p in self.root.rglob('*') if p.is_file()}
         x=subprocess.run(['bash',str(SCRIPT),'backup','--root',str(self.root)],capture_output=True,text=True)
         self.assertNotEqual(x.returncode,0)
+        program=SCRIPT.read_text().split("<<'MORHON_ODOO19_PY'\n",1)[1].rsplit('\nMORHON_ODOO19_PY',1)[0]
+        load_fn=next(n for n in ast.parse(program).body if isinstance(n,ast.FunctionDef) and n.name=='load')
+        guard_lines=[n.lineno for n in load_fn.body if isinstance(n,ast.Assert) and
+                     any(key in ast.unparse(n.test) for key in ("meta['installer_version']", "meta['image']"))]
+        self.assertEqual(len(guard_lines),2)
+        self.assertTrue(any(f'line {line}, in load' in x.stderr for line in guard_lines),x.stderr)
         self.assertFalse((self.root/'backups').exists())
         self.assertEqual(before,{str(p.relative_to(self.root)):hashlib.sha256(p.read_bytes()).hexdigest()
                                 for p in self.root.rglob('*') if p.is_file()})
+
+    def test_original88_image_is_refused_without_adoption(self):self.reject_old('8.8','registry.cn-hangzhou.aliyuncs.com/morhon_hub/morhon_odoo:19-20261208-workflow21-ce84f84ab79a@sha256:6652b4ad4af0bc01e13aee902cc8772f4b6dc78ae7d8fe13cc73ebce51adec67')
 
     def test_original87_image_is_refused_without_adoption(self):self.reject_old('8.7','registry.cn-hangzhou.aliyuncs.com/morhon_hub/morhon_odoo:19-20261206-mail80-72ac5da063fb@sha256:67e0903c738df0a27c9432caf2c9acb355f1b38194774188745055d6df709a08')
 
@@ -68,7 +76,9 @@ class VersionSync(unittest.TestCase):
         versions={name:'19.0.fixture' for name in module_names}
         versions['mh_ai_crm']='19.0.1.10.13'
         versions['mail_advance']='19.0.1.65.80'
-        versions['mh_trade_workflow']='19.0.1.1.21'
+        versions['mh_trade_workflow']='19.0.1.1.24'
+        versions['sale_advance']='19.0.1.0.2'
+        versions['social_marketing']='19.0.1.0.3'
         image=Path(self.temp.name)/'image'
         for name,version in versions.items():
             p=image/name/'__manifest__.py';p.parent.mkdir(parents=True)
@@ -86,10 +96,11 @@ class VersionSync(unittest.TestCase):
         actual=dict(versions)
         with patch('pathlib.Path',side_effect=lambda name:image if name=='/mnt/custom' else None):
             exec(compile(verifier(generated),'actual-generated-install-verifier','exec'),{'env':Environment()})
-            actual['mh_trade_workflow']='19.0.1.1.20'
-            with self.assertRaises(AssertionError):
-                exec(compile(verifier(generated),'actual-generated-install-verifier','exec'),{'env':Environment()})
-            actual['mh_trade_workflow']='19.0.1.1.21'
+            for name, old in [('mh_trade_workflow', '19.0.1.1.21'), ('sale_advance', '19.0.1.0.1'), ('social_marketing', '19.0.1.0.2')]:
+                actual[name]=old
+                with self.subTest(module=name), self.assertRaises(AssertionError):
+                    exec(compile(verifier(generated),'actual-install-verifier','exec'),{'env':Environment()})
+                actual[name]=versions[name]
             actual['mail_advance']='19.0.1.65.79'
             with self.assertRaises(AssertionError):
                 exec(compile(verifier(generated),'actual-generated-install-verifier','exec'),{'env':Environment()})

@@ -65,8 +65,8 @@ class InstallerGuards(unittest.TestCase):
         meta = json.loads((self.root / 'installation.json').read_text())
         spec = json.loads((self.root / 'compose.json').read_text())
         self.assertTrue(meta['offline_images'])
-        self.assertEqual(meta['image'], 'registry.cn-hangzhou.aliyuncs.com/morhon_hub/morhon_odoo:19-20261208-workflow21-ce84f84ab79a@sha256:6652b4ad4af0bc01e13aee902cc8772f4b6dc78ae7d8fe13cc73ebce51adec67')
-        self.assertEqual(spec['services']['web']['image'], 'sha256:765f9dd31bfe6b67009b7d577073721f663f9e4c86a4ed962f73b07dd45ccf44')
+        self.assertEqual(meta['image'], 'registry.cn-hangzhou.aliyuncs.com/morhon_hub/morhon_odoo:19-20261211-workflow24-e9a3d1eab21f@sha256:fe4bac8b73fae18d8750543a8d9e101b06a2d1af09ad31e28df6ae5a0dae7d02')
+        self.assertEqual(spec['services']['web']['image'], 'sha256:a85e1a4aaaf105e9bb728c67045c77aaeb29c137ae835e1204ce9de12e4cd94d')
         self.assertEqual(spec['services']['db']['image'], 'sha256:86901ad21dd6f9aa6ee370188595a8bc5b7c36e1b8bdadcd33ecc21c1630135e')
         self.assertEqual(spec['services']['edge']['image'], 'sha256:c318e336065b17ff460aeac6d14bce5d0b13e35f25d5cb1843b635359fc00c9a')
         self.assertTrue(spec['networks']['default']['internal'])
@@ -123,7 +123,7 @@ else:
         self.assertEqual(meta['image_store'], 'containerd')
         spec = json.loads((self.root / 'compose.json').read_text())
         expected = {
-            'web': 'sha256:6652b4ad4af0bc01e13aee902cc8772f4b6dc78ae7d8fe13cc73ebce51adec67',
+            'web': 'sha256:fe4bac8b73fae18d8750543a8d9e101b06a2d1af09ad31e28df6ae5a0dae7d02',
             'db': 'sha256:ae81e497630eb7dd45f34f2088c0618d5b330b0d5b648f2b88ad8453ac55bc06',
             'edge': 'sha256:dc8e6d3967a06c0c9bb10d16cfc5770686de05da4c34d4224ef2aec61142e8f1',
         }
@@ -137,7 +137,7 @@ else:
     def test_containerd_refuses_classic_or_wrong_identity_set(self):
         self.cli('prepare', '--demo', '--offline-images', '--image-store', 'containerd')
         result = self.cli('install', okay=False, extra_env=self.offline_docker(ids=[
-            'sha256:765f9dd31bfe6b67009b7d577073721f663f9e4c86a4ed962f73b07dd45ccf44',
+            'sha256:a85e1a4aaaf105e9bb728c67045c77aaeb29c137ae835e1204ce9de12e4cd94d',
             'sha256:86901ad21dd6f9aa6ee370188595a8bc5b7c36e1b8bdadcd33ecc21c1630135e',
             'sha256:c318e336065b17ff460aeac6d14bce5d0b13e35f25d5cb1843b635359fc00c9a']))
         self.assertIn('Offline image identity mismatch', result.stderr)
