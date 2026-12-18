@@ -65,7 +65,7 @@ class InstallerGuards(unittest.TestCase):
         meta = json.loads((self.root / 'installation.json').read_text())
         spec = json.loads((self.root / 'compose.json').read_text())
         self.assertTrue(meta['offline_images'])
-        self.assertEqual(meta['image'], 'registry.cn-hangzhou.aliyuncs.com/morhon_hub/morhon_odoo:19-20261218-mail82-8063b5bd42e4@sha256:7f81612d0e6b8cfe97377258660fbbff28d744e7a202899c0bc1346bbb65a279')
+        self.assertEqual(meta['image'], 'registry.cn-hangzhou.aliyuncs.com/morhon_hub/morhon_odoo_public:19-20261218-mail82-8063b5bd42e4@sha256:7f81612d0e6b8cfe97377258660fbbff28d744e7a202899c0bc1346bbb65a279')
         self.assertEqual(spec['services']['web']['image'], 'sha256:897d6189d3f21cced8e514d1c6e4512d4429c469671d1fe976760b740aea565c')
         self.assertEqual(spec['services']['db']['image'], 'sha256:86901ad21dd6f9aa6ee370188595a8bc5b7c36e1b8bdadcd33ecc21c1630135e')
         self.assertEqual(spec['services']['edge']['image'], 'sha256:c318e336065b17ff460aeac6d14bce5d0b13e35f25d5cb1843b635359fc00c9a')

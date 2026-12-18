@@ -2,6 +2,12 @@
 
 `morhon-odoo19.sh` 用于 **Linux amd64 全新实例**，固定 Odoo 19 整包和 PostgreSQL 15 镜像摘要。它不升级 Odoo 17，不接管现有数据库，不修改 trade，也不运行全模块更新。
 
+### 2026 年 12 月 18 日仓库调整
+
+新安装请使用本页的 v8.10 脚本。独立公开仓库为 morhon_hub/morhon_odoo_public，镜像内容和摘要保持不变。旧仓库将限制访问。请勿用旧版脚本新装，也不要手改安装记录。
+
+已经安装的实例请保留原脚本和本地镜像，用原脚本启停和备份。若安装时固定的是旧仓库的 v8.10，请查阅[原配套脚本](https://github.com/morhon-tech/morhon-odoo/blob/eb5f7619731a0f3e90c6ffed0c29a22bdd268090/morhon-odoo19.sh)，仅用于管理原实例。换机或恢复前，请先确认有匹配的本地镜像、数据库及附件备份。
+
 原 Odoo 17 入口 `morhon-odoo.sh` 保留原样；其说明见 `README-odoo17-legacy.md`。请勿将两个入口、数据库或卷混用。
 
 ## 准备与安装
@@ -59,7 +65,7 @@ sudo ./morhon-odoo19.sh install --root /opt/morhon-odoo19-demo
 
 ## 固定载荷
 
-- Odoo：`registry.cn-hangzhou.aliyuncs.com/morhon_hub/morhon_odoo:19-20261218-mail82-8063b5bd42e4@sha256:7f81612d0e6b8cfe97377258660fbbff28d744e7a202899c0bc1346bbb65a279`
+- Odoo：`registry.cn-hangzhou.aliyuncs.com/morhon_hub/morhon_odoo_public:19-20261218-mail82-8063b5bd42e4@sha256:7f81612d0e6b8cfe97377258660fbbff28d744e7a202899c0bc1346bbb65a279`
 - PostgreSQL：`docker.io/library/postgres@sha256:8a7b3318a33b4c4b366d3ada884d5339d719114e837f0d43776835ff01dec927`
 - Demo 网页转接：`nginx:1.28.0-alpine@sha256:30f1c0d78e0ad60901648be663a710bdadf19e4c10ac6782c235200619158284`
 - 整包包含 32 个附加模块、OCR 和现有 Python 依赖，AI 基础库保持 1.4.4。
@@ -75,7 +81,7 @@ sudo ./morhon-odoo19.sh install --root /opt/morhon-odoo19-demo
 
 相对 v8.9，本次升级 5 个模块，并清理历史注释和测试示例中的个人信息。安装时逐项核对 32 个项目模块的实际版本，并单独核验以上五个版本。
 
-**本脚本只用于新实例，不接管旧目录，不重新初始化已有业务库。** 已有实例继续使用原配套脚本启停和备份；升级应先保全当前数据库、附件和配置，再限定更新相应模块，并验证兼容代码可保留更新后新增业务。不要修改安装元数据或全库升级绕过检查。本次备份恢复代码沿用v8.5原实现，未重跑无影响的安装、产品或恢复测试。
+**本脚本只用于新实例，不接管旧目录，不重新初始化已有业务库。** 已有实例继续使用原配套脚本启停和备份；升级应先保全当前数据库、附件和配置，再限定更新相应模块，并验证兼容代码可保留更新后新增业务。不要修改安装元数据或全库升级绕过检查。本次备份恢复代码沿用v8.5原实现，本次变更仅涉及新安装的镜像来源，不包含旧库迁移或恢复演练。
 
 真实邮件、AI和外部服务需企业自己的账号；公开Demo仅模拟数据和本地模拟外发，登录后可找“16 旧邮件”指南。旧邮件提示取决于当前权限和资料，不是自动修复历史错归。
 
