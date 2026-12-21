@@ -12,7 +12,7 @@ from unittest.mock import patch
 HERE=Path(__file__).resolve().parent
 SCRIPT=HERE/'morhon-odoo19.sh'
 OLD_IMAGE='registry.cn-hangzhou.aliyuncs.com/morhon_hub/morhon_odoo:19-20261126-mail78-dac2bdf716eb@sha256:b7b1135980d6629e4f5bb9578c318df55ec682b8884c1688aa37f6bd6816fce7'
-NEW_IMAGE='registry.cn-hangzhou.aliyuncs.com/morhon_hub/morhon_odoo_public:19-20261218-mail82-8063b5bd42e4@sha256:7f81612d0e6b8cfe97377258660fbbff28d744e7a202899c0bc1346bbb65a279'
+NEW_IMAGE='registry.cn-hangzhou.aliyuncs.com/morhon_hub/morhon_odoo_public:19-20261221-molly22-c20651b97fe9@sha256:f867dfbf776323ecc231a4174ef8ef20c12a86d503c0bd93aebc7d4ea516e243'
 
 
 class VersionSync(unittest.TestCase):
@@ -29,7 +29,7 @@ class VersionSync(unittest.TestCase):
     def test_new_regular_pin_matches_compose_metadata(self):
         meta=self.prepare()
         cfg=json.loads((self.root/'compose.json').read_text())
-        self.assertEqual(meta['installer_version'],'8.10')
+        self.assertEqual(meta['installer_version'],'8.11')
         self.assertEqual(meta['image'],NEW_IMAGE)
         self.assertEqual(cfg['services']['web']['image'],NEW_IMAGE)
         self.assertFalse(meta['demo'])
@@ -55,7 +55,12 @@ class VersionSync(unittest.TestCase):
                                 for p in self.root.rglob('*') if p.is_file()})
 
     def test_pre_move_810_instance_requires_matching_installer(self):
-        self.reject_old('8.10', NEW_IMAGE.replace('/morhon_odoo_public:', '/morhon_odoo:'))
+        previous='registry.cn-hangzhou.aliyuncs.com/morhon_hub/morhon_odoo_public:19-20261218-mail82-8063b5bd42e4@sha256:7f81612d0e6b8cfe97377258660fbbff28d744e7a202899c0bc1346bbb65a279'
+        self.reject_old('8.10', previous)
+
+    def test_original810_image_is_refused_without_adoption(self):
+        previous='registry.cn-hangzhou.aliyuncs.com/morhon_hub/morhon_odoo_public:19-20261218-mail82-8063b5bd42e4@sha256:7f81612d0e6b8cfe97377258660fbbff28d744e7a202899c0bc1346bbb65a279'
+        self.reject_old('8.10', previous.replace('/morhon_odoo_public:', '/morhon_odoo:'))
 
     def test_original89_image_is_refused_without_adoption(self):self.reject_old('8.9','registry.cn-hangzhou.aliyuncs.com/morhon_hub/morhon_odoo:19-20261211-workflow24-e9a3d1eab21f@sha256:fe4bac8b73fae18d8750543a8d9e101b06a2d1af09ad31e28df6ae5a0dae7d02')
 
@@ -81,7 +86,7 @@ class VersionSync(unittest.TestCase):
         versions={name:'19.0.fixture' for name in module_names}
         versions['mh_ai_crm']='19.0.1.10.14'
         versions['mail_advance']='19.0.1.65.82'
-        versions['mh_ai_assistant']='19.0.1.0.21'
+        versions['mh_ai_assistant']='19.0.1.0.22'
         versions['mh_trade_workflow']='19.0.1.1.25'
         versions['sale_advance']='19.0.1.0.3'
         versions['social_marketing']='19.0.1.0.3'
@@ -102,7 +107,7 @@ class VersionSync(unittest.TestCase):
         actual=dict(versions)
         with patch('pathlib.Path',side_effect=lambda name:image if name=='/mnt/custom' else None):
             exec(compile(verifier(generated),'actual-generated-install-verifier','exec'),{'env':Environment()})
-            for name, old in [('mail_advance', '19.0.1.65.80'), ('mh_ai_assistant', '19.0.1.0.20'), ('mh_ai_crm', '19.0.1.10.13'), ('mh_trade_workflow', '19.0.1.1.24'), ('sale_advance', '19.0.1.0.2'), ('social_marketing', '19.0.1.0.2')]:
+            for name, old in [('mail_advance', '19.0.1.65.80'), ('mh_ai_assistant', '19.0.1.0.21'), ('mh_ai_assistant', '19.0.1.0.20'), ('mh_ai_crm', '19.0.1.10.13'), ('mh_trade_workflow', '19.0.1.1.24'), ('sale_advance', '19.0.1.0.2'), ('social_marketing', '19.0.1.0.2')]:
                 actual[name]=old
                 with self.subTest(module=name), self.assertRaises(AssertionError):
                     exec(compile(verifier(generated),'actual-install-verifier','exec'),{'env':Environment()})
