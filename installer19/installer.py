@@ -17,19 +17,19 @@ import time
 if sys.flags.optimize:
     raise SystemExit('This installer requires Python assertions; disable PYTHONOPTIMIZE')
 
-VERSION = '8.16'
-IMAGE = 'registry.cn-hangzhou.aliyuncs.com/morhon_hub/morhon_odoo_public:19-20261229-flow31-df9e0895d724@sha256:761e27f26ec865864e0c3d250ab8b0922e9283f90cccf98e7a27f19ed544ae11'
+VERSION = '8.17'
+IMAGE = 'registry.cn-hangzhou.aliyuncs.com/morhon_hub/morhon_odoo_public:19-20261229-flow32-e37e3dfbdf5b@sha256:fed64254d87b5cc784f92fc7e86db211aa459f4a58207c9356978dee4493b6df'
 POSTGRES = 'docker.io/library/postgres@sha256:8a7b3318a33b4c4b366d3ada884d5339d719114e837f0d43776835ff01dec927'
 EDGE = 'nginx:1.28.0-alpine@sha256:30f1c0d78e0ad60901648be663a710bdadf19e4c10ac6782c235200619158284'
 LOCAL_IMAGES = {
-    'web': 'sha256:7070de2fe5bda2394c22fa260e3c3ad87deac416f8990e26edfcdd4419a46d49',
+    'web': 'sha256:d4d02438e857c050f2a5a7cb4cd625c990b9c20c2c6fe224b9a91ead06f55f41',
     'db': 'sha256:86901ad21dd6f9aa6ee370188595a8bc5b7c36e1b8bdadcd33ecc21c1630135e',
     'edge': 'sha256:c318e336065b17ff460aeac6d14bce5d0b13e35f25d5cb1843b635359fc00c9a',
 }
 # Verified identities: canonical web registry manifest and the unchanged
 # database/edge legacy imports. Other conversion identities are not accepted.
 CONTAINERD_IMAGES = {
-    'web': 'sha256:761e27f26ec865864e0c3d250ab8b0922e9283f90cccf98e7a27f19ed544ae11',
+    'web': 'sha256:fed64254d87b5cc784f92fc7e86db211aa459f4a58207c9356978dee4493b6df',
     'db': 'sha256:ae81e497630eb7dd45f34f2088c0618d5b330b0d5b648f2b88ad8453ac55bc06',
     'edge': 'sha256:dc8e6d3967a06c0c9bb10d16cfc5770686de05da4c34d4224ef2aec61142e8f1',
 }
@@ -305,7 +305,7 @@ assert expected['mh_ai_crm']=='19.0.1.10.14'
 assert expected['mail_advance']=='19.0.1.65.84'
 assert expected['mh_ai_assistant']=='19.0.1.0.24'
 assert expected['mh_customs_documents']=='19.0.1.1.4'
-assert expected['mh_trade_workflow']=='19.0.1.1.31'
+assert expected['mh_trade_workflow']=='19.0.1.1.32'
 assert expected['sale_advance']=='19.0.1.0.3'
 assert expected['social_marketing']=='19.0.1.0.3'
 print('MORHON_INSTALLED_MODULES='+json.dumps(expected,sort_keys=True))
@@ -517,7 +517,7 @@ def _backup_locked(root, meta):
 
 
 def main():
-    parser = argparse.ArgumentParser(description='MORHON Odoo19 v8.16 — new installation, never an Odoo17 migration or trade updater')
+    parser = argparse.ArgumentParser(description='MORHON Odoo19 v8.17 — new installation, never an Odoo17 migration or trade updater')
     parser.add_argument('action', choices=['prepare', 'install', 'start', 'stop', 'status', 'backup'])
     parser.add_argument('--root', type=lambda x: Path(x).expanduser().absolute(), default=Path('/opt/morhon-odoo19'))
     parser.add_argument('--project', default='morhon19')
