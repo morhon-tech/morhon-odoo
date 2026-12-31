@@ -12,7 +12,7 @@ from unittest.mock import patch
 HERE=Path(__file__).resolve().parent
 SCRIPT=HERE/'morhon-odoo19.sh'
 OLD_IMAGE='registry.cn-hangzhou.aliyuncs.com/morhon_hub/morhon_odoo:19-20261126-mail78-dac2bdf716eb@sha256:b7b1135980d6629e4f5bb9578c318df55ec682b8884c1688aa37f6bd6816fce7'
-NEW_IMAGE='registry.cn-hangzhou.aliyuncs.com/morhon_hub/morhon_odoo_public:19-20261230-customs5-46a53ea62a68@sha256:4a2c32982ce2b18cf54e5bcfd426e039b4993326e98852ec878a6df16daad6ef'
+NEW_IMAGE='registry.cn-hangzhou.aliyuncs.com/morhon_hub/morhon_odoo_public:19-20261231-direct-fdbb85bc0d57@sha256:d3f27561975a5d2d20f6e7cf84c3c36b6543534e65d415a88b3041f1220ce7b5'
 
 
 class VersionSync(unittest.TestCase):
@@ -29,7 +29,7 @@ class VersionSync(unittest.TestCase):
     def test_new_regular_pin_matches_compose_metadata(self):
         meta=self.prepare()
         cfg=json.loads((self.root/'compose.json').read_text())
-        self.assertEqual(meta['installer_version'],'8.18')
+        self.assertEqual(meta['installer_version'],'8.19')
         self.assertEqual(meta['image'],NEW_IMAGE)
         self.assertEqual(cfg['services']['web']['image'],NEW_IMAGE)
         self.assertFalse(meta['demo'])
@@ -53,6 +53,8 @@ class VersionSync(unittest.TestCase):
         self.assertFalse((self.root/'backups').exists())
         self.assertEqual(before,{str(p.relative_to(self.root)):hashlib.sha256(p.read_bytes()).hexdigest()
                                 for p in self.root.rglob('*') if p.is_file()})
+
+    def test_previous_818_is_refused(self):self.reject_old('8.18','registry.cn-hangzhou.aliyuncs.com/morhon_hub/morhon_odoo_public:19-20261230-customs5-46a53ea62a68@sha256:4a2c32982ce2b18cf54e5bcfd426e039b4993326e98852ec878a6df16daad6ef')
 
     def test_previous_817_is_refused(self):self.reject_old('8.17','registry.cn-hangzhou.aliyuncs.com/morhon_hub/morhon_odoo_public:19-20261229-flow32-e37e3dfbdf5b@sha256:fed64254d87b5cc784f92fc7e86db211aa459f4a58207c9356978dee4493b6df')
 
@@ -101,8 +103,9 @@ class VersionSync(unittest.TestCase):
         versions['mh_ai_crm']='19.0.1.10.14'
         versions['mail_advance']='19.0.1.65.84'
         versions['mh_ai_assistant']='19.0.1.0.24'
-        versions['mh_customs_documents']='19.0.1.1.5'
-        versions['mh_trade_workflow']='19.0.1.1.32'
+        versions['mh_customs_documents']='19.0.1.1.6'
+        versions['mh_trade_workflow']='19.0.1.1.33'
+        versions['mh_whatsapp']='19.0.1.0.10'
         versions['sale_advance']='19.0.1.0.3'
         versions['social_marketing']='19.0.1.0.3'
         image=Path(self.temp.name)/'image'
@@ -122,7 +125,7 @@ class VersionSync(unittest.TestCase):
         actual=dict(versions)
         with patch('pathlib.Path',side_effect=lambda name:image if name=='/mnt/custom' else None):
             exec(compile(verifier(generated),'actual-generated-install-verifier','exec'),{'env':Environment()})
-            for name, old in [('mh_ai_assistant', '19.0.1.0.23'), ('mh_customs_documents', '19.0.1.1.4'), ('mh_trade_workflow', '19.0.1.1.31'), ('mh_trade_workflow', '19.0.1.1.27'), ('mh_customs_documents', '19.0.1.1.3'), ('mh_trade_workflow', '19.0.1.1.26'), ('mail_advance', '19.0.1.65.83'), ('mail_advance', '19.0.1.65.82'), ('mail_advance', '19.0.1.65.80'), ('mh_ai_assistant', '19.0.1.0.22'), ('mh_trade_workflow', '19.0.1.1.25'), ('mh_ai_assistant', '19.0.1.0.21'), ('mh_ai_assistant', '19.0.1.0.20'), ('mh_ai_crm', '19.0.1.10.13'), ('mh_trade_workflow', '19.0.1.1.24'), ('sale_advance', '19.0.1.0.2'), ('social_marketing', '19.0.1.0.2')]:
+            for name, old in [('mh_ai_assistant', '19.0.1.0.23'), ('mh_customs_documents', '19.0.1.1.5'), ('mh_trade_workflow', '19.0.1.1.32'), ('mh_whatsapp', '19.0.1.0.9'), ('mh_customs_documents', '19.0.1.1.4'), ('mh_trade_workflow', '19.0.1.1.31'), ('mh_trade_workflow', '19.0.1.1.27'), ('mh_customs_documents', '19.0.1.1.3'), ('mh_trade_workflow', '19.0.1.1.26'), ('mail_advance', '19.0.1.65.83'), ('mail_advance', '19.0.1.65.82'), ('mail_advance', '19.0.1.65.80'), ('mh_ai_assistant', '19.0.1.0.22'), ('mh_trade_workflow', '19.0.1.1.25'), ('mh_ai_assistant', '19.0.1.0.21'), ('mh_ai_assistant', '19.0.1.0.20'), ('mh_ai_crm', '19.0.1.10.13'), ('mh_trade_workflow', '19.0.1.1.24'), ('sale_advance', '19.0.1.0.2'), ('social_marketing', '19.0.1.0.2')]:
                 actual[name]=old
                 with self.subTest(module=name), self.assertRaises(AssertionError):
                     exec(compile(verifier(generated),'actual-install-verifier','exec'),{'env':Environment()})
